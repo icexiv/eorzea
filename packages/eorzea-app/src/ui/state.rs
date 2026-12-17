@@ -179,7 +179,8 @@ impl Draft {
             {
                 s.msync = self.wine.msync;
             }
-            s.dxvk.enabled = self.wine.dxvk.enabled;
+            self.wine.dxvk.validate()?;
+            s.dxvk = self.wine.dxvk.clone();
         }
         config.dalamud = self.dalamud.clone();
         config.dalamud.install_root = path(&self.install);
@@ -238,12 +239,18 @@ mod tests {
             config.settings.dxvk.hud = Some("fps".into());
         }
         let mut d = Draft::new(&config);
+        #[cfg(target_os = "linux")]
+        {
+            d.wine.dxvk.provider = eorzea::config::DxvkProvider::Gplasync;
+            d.wine.dxvk.version = Some("3.0-1".into());
+        }
         d.game = " /game ".into();
         let saved = d.apply(&config).unwrap();
         assert_eq!(saved.area, config.area);
         #[cfg(not(target_os = "windows"))]
         {
             assert_eq!(saved.settings.env, config.settings.env);
+            assert_eq!(saved.settings.dxvk, d.wine.dxvk);
             assert_eq!(saved.settings.dxvk.hud, config.settings.dxvk.hud);
         }
         assert_eq!(saved.game_path, Some(PathBuf::from("/game")));

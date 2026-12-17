@@ -1033,8 +1033,8 @@ fn home_dalamud_switch_persists_and_reverts_on_failure() {
     app.config.dalamud.enabled = true;
     app.draft.dalamud.enabled = true;
     app.dalamud_pending = Some(false);
-    let mut saved = app.config.clone();
-    app.bus.send(Event::DalamudEnabledSaved(Ok(saved.clone())));
+    let saved = app.config.clone();
+    app.bus.send(Event::DalamudEnabledSaved(Ok(saved)));
     let _ = app.update(Msg::Wake);
     assert!(app.config.dalamud.enabled);
     assert!(app.draft.dalamud.enabled);
@@ -1067,5 +1067,24 @@ fn dalamud_track_uses_segments_and_keeps_custom_values() {
     app.draft.dalamud.track = "custom-track".into();
     let _ = app.update(Msg::Segment("track", 2));
     assert_eq!(app.draft.dalamud.track, "custom-track");
+    draw(&app, 620.);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn dxvk_selection_saves_matching_provider_and_version() {
+    use eorzea::config::DxvkProvider;
+    let mut app = app();
+    app.tab = Tab::Settings;
+    for (index, provider, version) in [
+        (1, DxvkProvider::Gplasync, "3.0-1"),
+        (2, DxvkProvider::Upstream, "3.0"),
+        (0, DxvkProvider::Async, "1.10.1"),
+    ] {
+        let _ = app.update(Msg::Segment("dxvk_provider", index));
+        let saved = app.draft.apply(&app.config).unwrap();
+        assert_eq!(saved.settings.dxvk.provider, provider);
+        assert_eq!(saved.settings.dxvk.version.as_deref(), Some(version));
+    }
     draw(&app, 620.);
 }

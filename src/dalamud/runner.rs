@@ -37,53 +37,59 @@ pub struct InjectorLaunch {
     pub wine_pid: u32,
 }
 
-/// 通过 winepath 将 Unix 路径转换为 Windows 路径（`Z:\...`）。
-///
-/// 对应 C# `CompatibilityTools.UnixToWinePath()`。
+/// 在启动流程已检查的 prefix 中一次转换所有路径，输出顺序与参数一致。
 #[cfg(not(target_os = "windows"))]
-pub fn unix_to_wine_path(wine: &WineTool, unix_path: &Path) -> Result<String, WineError> {
-    wine.ensure_prefix()?;
+pub(crate) fn convert_paths(wine: &WineTool, paths: &[&Path]) -> Result<Vec<String>, WineError> {
     let output = Command::new(&wine.wine64_path)
         .args(["winepath", "--windows"])
-        .arg(unix_path)
+        .args(paths)
         .env("WINEPREFIX", &wine.prefix_path)
         .output()
         .map_err(WineError::Io)?;
     if !output.status.success() {
         return Err(WineError::Probe(format!(
-            "winepath failed for {}: {}",
-            unix_path.display(),
+            "winepath failed ({}): {}",
+            output.status,
             String::from_utf8_lossy(&output.stderr).trim()
         )));
     }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let win_path = text
-        .lines()
-        .next_back()
-        .unwrap_or_default()
-        .trim()
-        .to_string();
-    if win_path.is_empty() {
-        return Err(WineError::Probe(format!(
-            "winepath returned empty for {}",
-            unix_path.display()
-        )));
-    }
-    Ok(win_path)
+    parse_wine_paths(&output.stdout, paths)
 }
 
-/// 批量转换一组路径。
 #[cfg(not(target_os = "windows"))]
-pub fn convert_paths(
-    wine: &WineTool,
-    paths: &[(&str, &Path)],
-) -> Result<Vec<(String, String)>, WineError> {
-    let mut out = Vec::new();
-    for (label, p) in paths {
-        let win = unix_to_wine_path(wine, p)?;
-        out.push((label.to_string(), win));
+fn parse_wine_paths(stdout: &[u8], paths: &[&Path]) -> Result<Vec<String>, WineError> {
+    let text = std::str::from_utf8(stdout)
+        .map_err(|e| WineError::Probe(format!("invalid winepath output: {e}")))?;
+    let lines: Vec<_> = text.lines().map(str::to_owned).collect();
+    if lines.len() != paths.len() {
+        return Err(WineError::Probe(format!(
+            "winepath returned {} lines for {} paths",
+            lines.len(),
+            paths.len()
+        )));
     }
-    Ok(out)
+    for (line, path) in lines.iter().zip(paths) {
+        if line.trim().is_empty() {
+            return Err(WineError::Probe(format!(
+                "winepath returned empty for {}",
+                path.display()
+            )));
+        }
+    }
+    Ok(lines)
+}
+
+#[cfg(all(test, not(target_os = "windows")))]
+#[test]
+fn winepath_preserves_order_and_rejects_misaligned_output() {
+    let paths = [Path::new("/a b"), Path::new("/c")];
+    assert_eq!(
+        parse_wine_paths(b"Z:\\a b\r\nC:\\c\r\n", &paths).unwrap(),
+        [r"Z:\a b", r"C:\c"]
+    );
+    for output in ["one\n", "one\n\n", "one\ntwo\nextra\n"] {
+        assert!(parse_wine_paths(output.as_bytes(), &paths).is_err());
+    }
 }
 
 /// 通过 Wine 运行 `Dalamud.Injector.exe launch`，解析 JSON 结果。
@@ -100,6 +106,7 @@ pub fn launch_through_injector(
     game_args: &[String],
     without_dalamud: bool,
     env: &[(String, String)],
+    on_spawned: impl FnOnce(),
 ) -> Result<InjectorLaunch, InjectorError> {
     let injector_args = build_injector_launch_args(start, load_method, game_args, without_dalamud);
 
@@ -124,7 +131,7 @@ pub fn launch_through_injector(
         cmd.env(k, v);
     }
 
-    spawn_and_read_result(cmd)
+    spawn_and_read_result(cmd, on_spawned)
 }
 
 /// 原生 Windows：直接运行 `Dalamud.Injector.exe launch`，解析 JSON 结果。
@@ -141,6 +148,7 @@ pub fn launch_through_injector_native(
     game_args: &[String],
     without_dalamud: bool,
     env: &[(String, String)],
+    on_spawned: impl FnOnce(),
 ) -> Result<InjectorLaunch, InjectorError> {
     let injector_args = build_injector_launch_args(start, load_method, game_args, without_dalamud);
 
@@ -156,16 +164,20 @@ pub fn launch_through_injector_native(
         cmd.env(k, v);
     }
 
-    spawn_and_read_result(cmd)
+    spawn_and_read_result(cmd, on_spawned)
 }
 
 /// 启动 Injector 进程并读取其 stdout JSON（Wine/原生 Windows 共用）。
-fn spawn_and_read_result(mut cmd: Command) -> Result<InjectorLaunch, InjectorError> {
+fn spawn_and_read_result(
+    mut cmd: Command,
+    on_spawned: impl FnOnce(),
+) -> Result<InjectorLaunch, InjectorError> {
     // 捕获 stdout 用于解析 JSON（stderr 独立，避免干扰）
     use std::process::Stdio;
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
 
     let mut child = cmd.spawn().map_err(InjectorError::Io)?;
+    on_spawned();
 
     // stderr 必须持续排空：Injector 的诊断输出可能超过管道缓冲，
     // 若无人读取会阻塞进程，导致永远等不到 stdout 里的 JSON。

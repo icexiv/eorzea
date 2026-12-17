@@ -104,22 +104,65 @@ impl<'de> Deserialize<'de> for SyncSettings {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DxvkProvider {
+    #[default]
+    Async,
+    Gplasync,
+    Upstream,
+}
+
+impl DxvkProvider {
+    pub fn default_version(self) -> &'static str {
+        match self {
+            Self::Async if cfg!(target_os = "macos") => "1.10.3-20230507",
+            Self::Async => "1.10.1",
+            Self::Gplasync => "3.0-1",
+            Self::Upstream => "3.0",
+        }
+    }
+}
+
 /// DXVK 相关设置。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DxvkSettings {
     /// 是否安装/使用 DXVK（FFXIV 为 DX11 游戏，wined3d 渲染错误且性能差，默认开启）
     pub enabled: bool,
+    pub provider: DxvkProvider,
+    /// 留空时使用所选来源的默认版本。
+    pub version: Option<String>,
     /// `DXVK_HUD` 取值：`"0"` / `"fps"` / `"full"`；`None` 不设置
     pub hud: Option<String>,
     /// 帧率上限（`DXVK_FRAME_RATE`）；`None` 不限制
     pub frame_limit: Option<u32>,
 }
 
+impl DxvkSettings {
+    pub fn validate(&self) -> Result<(), String> {
+        if cfg!(target_os = "macos") && self.provider != DxvkProvider::Async {
+            return Err("macOS 仅支持 DXVK macOS async".into());
+        }
+        let supported = self.provider.default_version();
+        if let Some(version) = &self.version
+            && version != supported
+        {
+            return Err(format!(
+                "DXVK {:?} 不支持版本 {version}，当前支持 {supported}",
+                self.provider
+            ));
+        }
+        Ok(())
+    }
+}
+
 impl Default for DxvkSettings {
     fn default() -> Self {
         Self {
             enabled: true,
+            provider: DxvkProvider::Async,
+            version: None,
             hud: None,
             frame_limit: None,
         }
@@ -583,6 +626,7 @@ mod tests {
                 enabled: true,
                 hud: Some("fps".to_string()),
                 frame_limit: Some(60),
+                ..Default::default()
             },
             gamemode: true,
         };

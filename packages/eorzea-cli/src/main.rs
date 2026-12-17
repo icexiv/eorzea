@@ -1118,12 +1118,15 @@ async fn cmd_launch(
                     }
                     kv("账号", account_name);
                 }
-                LaunchEvent::Starting { dalamud_version } => {
-                    match dalamud_version {
-                        Some(version) => kv("Dalamud", format!("{version}（走 Injector）")),
-                        None => kv("Dalamud", ui::dim("禁用")),
+                LaunchEvent::Starting { dalamud_version } => match dalamud_version {
+                    Some(version) => kv("Dalamud", format!("{version}（走 Injector）")),
+                    None => kv("Dalamud", ui::dim("禁用")),
+                },
+                LaunchEvent::Step(label) => {
+                    if let Some(sp) = spinner.take() {
+                        sp.finish_step();
                     }
-                    spinner = Some(ui::Spinner::new("启动游戏进程"));
+                    spinner = Some(ui::Spinner::new(label));
                 }
             },
         )
@@ -1134,15 +1137,18 @@ async fn cmd_launch(
     match result {
         Ok(result) => {
             if let Some(sp) = spinner.take() {
-                sp.finish(format!("游戏已启动（PID {}）", result.child.id()));
+                sp.finish_step();
             }
+            ok(format!("游戏已启动（PID {}）", result.game_pid()));
             if let Some(log) = &result.log_path {
                 kv("运行日志", log.display());
             }
         }
         Err(e) => {
             if let Some(sp) = spinner.take() {
+                let summary = sp.step_summary();
                 sp.clear();
+                hint(format!("失败阶段 · {summary}"));
             }
             // 完整错误（含 Injector/wine stderr）已由 ERROR 日志输出，这里只留首行摘要
             let msg = e.to_string();
@@ -1442,9 +1448,8 @@ fn config_key_spec(key: &str) -> Option<ConfigValueKind> {
         }
         "dalamud" | "download" | "launcher_update" | "launch" => ConfigValueKind::Table,
         #[cfg(not(target_os = "windows"))]
-        "startup_type" | "custom_path" | "prefix" | "debug_vars" | "dxvk.hud" => {
-            ConfigValueKind::String
-        }
+        "startup_type" | "custom_path" | "prefix" | "debug_vars" | "dxvk.hud" | "dxvk.provider"
+        | "dxvk.version" => ConfigValueKind::String,
         #[cfg(not(target_os = "windows"))]
         "esync" | "fsync" | "msync" | "gamemode" | "dxvk.enabled" => ConfigValueKind::Bool,
         #[cfg(not(target_os = "windows"))]
@@ -1558,6 +1563,9 @@ fn parse_config_value(key: &str, raw: &str) -> Result<toml::Value, String> {
 
 fn set_config_path(root: &mut toml::Value, key: &str, value: toml::Value) -> Result<(), String> {
     let parts: Vec<&str> = key.split('.').collect();
+    if key == "dxvk.provider" && get_config_path(root, key) != Some(&value) {
+        unset_config_path(root, "dxvk.version")?;
+    }
     set_config_path_inner(root, &parts, value)
 }
 
@@ -1593,7 +1601,11 @@ fn get_config_path<'a>(root: &'a toml::Value, key: &str) -> Option<&'a toml::Val
 
 fn unset_config_path(root: &mut toml::Value, key: &str) -> Result<bool, String> {
     let parts: Vec<&str> = key.split('.').collect();
-    unset_config_path_inner(root, &parts)
+    let removed = unset_config_path_inner(root, &parts)?;
+    if removed && key == "dxvk.provider" {
+        unset_config_path_inner(root, &["dxvk", "version"])?;
+    }
+    Ok(removed)
 }
 
 fn unset_config_path_inner(cur: &mut toml::Value, parts: &[&str]) -> Result<bool, String> {
@@ -1657,6 +1669,8 @@ fn validate_config_document(doc: &toml::Value) -> Result<(), String> {
     let text = toml::to_string(doc).map_err(|e| format!("序列化配置失败: {e}"))?;
     let app = toml::from_str::<eorzea::config::AppConfig>(&text)
         .map_err(|e| format!("配置校验失败（未写盘）: {e}"))?;
+    #[cfg(not(target_os = "windows"))]
+    app.settings.dxvk.validate()?;
     app.download
         .validate()
         .map_err(|e| format!("配置校验失败（未写盘）: {e}"))
@@ -1841,4 +1855,21 @@ mod config_command_tests {
             assert_eq!(validate_config_document(&doc).is_ok(), valid);
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn dxvk_config_switch_clears_previous_pin() {
+    let mut doc = toml::Value::Table(Default::default());
+    for (key, value) in [("dxvk.provider", "gplasync"), ("dxvk.version", "3.0-1")] {
+        set_config_path(&mut doc, key, parse_config_value(key, value).unwrap()).unwrap();
+        validate_config_document(&doc).unwrap();
+    }
+    set_config_path(&mut doc, "dxvk.provider", "upstream".into()).unwrap();
+    assert!(get_config_path(&doc, "dxvk.version").is_none());
+    validate_config_document(&doc).unwrap();
+    set_config_path(&mut doc, "dxvk.version", "3.0-1".into()).unwrap();
+    assert!(validate_config_document(&doc).is_err());
+    unset_config_path(&mut doc, "dxvk.provider").unwrap();
+    validate_config_document(&doc).unwrap();
 }

@@ -9,6 +9,8 @@ use tracing::{debug, error, info, warn};
 
 use crate::config::{SyncMode, WineSettings, WineStartupType};
 
+mod dxvk;
+
 /// Wine 管理工具。
 #[derive(Debug)]
 pub struct WineTool {
@@ -73,7 +75,7 @@ impl WineTool {
         if let Some(p) = custom_path {
             settings.custom_path = Some(p.to_path_buf());
         }
-        Self::resolve(&settings).await
+        Self::resolve(&settings, |_| {}).await
     }
 
     /// 按配置解析出运行时对象（必要时触发下载）。
@@ -85,8 +87,8 @@ impl WineTool {
     /// - `System`：PATH 中的 `wine64`
     ///
     /// prefix 一律以 `settings.prefix` 为准（`None` 用默认 `~/.eorzea/prefix`）。
-    #[tracing::instrument]
-    pub async fn resolve(settings: &WineSettings) -> Result<Self, WineError> {
+    #[tracing::instrument(skip_all)]
+    pub async fn resolve(settings: &WineSettings, step: impl Fn(&str)) -> Result<Self, WineError> {
         let local_settings = settings.clone();
         if let Some(tool) = crate::blocking::run(move || Self::resolve_local(&local_settings))
             .await
@@ -94,7 +96,7 @@ impl WineTool {
         {
             return Ok(tool);
         }
-        let tool = Self::download_and_setup().await?;
+        let tool = Self::download_and_setup(step).await?;
         Ok(Self::apply_prefix(tool, settings))
     }
 
@@ -363,7 +365,7 @@ impl WineTool {
     }
 
     /// 下载并设置 wine。
-    async fn download_and_setup() -> Result<Self, WineError> {
+    async fn download_and_setup(step: impl Fn(&str)) -> Result<Self, WineError> {
         let tools_dir = Self::tools_dir()?;
         let wine_dir = tools_dir.join("wine");
         let bin_dir = wine_dir.join("bin");
@@ -377,7 +379,7 @@ impl WineTool {
             });
         }
 
-        info!("Wine not found, downloading...");
+        step("下载托管 Wine");
 
         // macOS 专用 wine 下载地址
         #[cfg(target_os = "macos")]
@@ -401,6 +403,7 @@ impl WineTool {
             WineError::Download(e.to_string())
         })?;
 
+        step("解压托管 Wine");
         info!(
             bytes = bytes.len(),
             "Downloaded wine archive, extracting..."
@@ -466,146 +469,6 @@ impl WineTool {
         })
         .await
         .map_err(WineError::Io)?
-    }
-
-    /// 确保 DXVK 已安装到 wine prefix。
-    #[tracing::instrument(skip(self))]
-    pub async fn ensure_dxvk(&self) -> Result<(), WineError> {
-        let prefix = self.prefix_path.clone();
-        let system32 = prefix.join("drive_c/windows/system32");
-        let syswow64 = prefix.join("drive_c/windows/syswow64");
-
-        // 检查是否已安装：不能只看 d3d11.dll 存在——wineboot 建的 builtin d3d11.dll
-        // 也在那里（prefix 重建后 DXVK 会被覆盖回 builtin），需配合标记文件判断。
-        let marker = prefix.join(".dxvk-installed");
-        if system32.join("d3d11.dll").exists() && marker.exists() {
-            info!("DXVK already installed in prefix");
-            return Ok(());
-        }
-
-        info!("DXVK not found, downloading...");
-
-        #[cfg(target_os = "macos")]
-        const DXVK_URL: &str = "https://s3.ffxiv.wang/xlcore/deps/dxvk/osx/dxvk-macOS-async-v1.10.3-20230507-repack.tar.gz";
-        #[cfg(not(target_os = "macos"))]
-        const DXVK_URL: &str =
-            "https://s3.ffxiv.wang/xlcore/deps/dxvk/linux/dxvk-async-1.10.1.tar.gz";
-
-        let client = reqwest::Client::new();
-        let response = client.get(DXVK_URL).send().await.map_err(|e| {
-            error!(error = %e, "Failed to download DXVK");
-            WineError::Download(e.to_string())
-        })?;
-
-        if !response.status().is_success() {
-            error!(status = %response.status(), "DXVK download returned non-success status");
-            return Err(WineError::Download(format!("HTTP {}", response.status())));
-        }
-
-        let bytes = response.bytes().await.map_err(|e| {
-            error!(error = %e, "Failed to read DXVK download response");
-            WineError::Download(e.to_string())
-        })?;
-        info!(
-            bytes = bytes.len(),
-            "Downloaded DXVK archive, extracting..."
-        );
-
-        crate::blocking::run(move || {
-            let tools_dir = Self::tools_dir()?;
-            let dxvk_tar = tools_dir.join("dxvk_download.tar.gz");
-            std::fs::write(&dxvk_tar, &bytes).map_err(WineError::Io)?;
-
-            let dxvk_dir = tools_dir.join("dxvk");
-            std::fs::create_dir_all(&dxvk_dir).map_err(WineError::Io)?;
-
-            let status = Command::new("tar")
-                .args(&[
-                    "-xf",
-                    dxvk_tar.to_str().unwrap(),
-                    "-C",
-                    dxvk_dir.to_str().unwrap(),
-                ])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .map_err(WineError::Io)?;
-
-            if !status.success() {
-                error!("DXVK extraction failed: tar command returned non-zero exit code");
-                return Err(WineError::Extract("tar dxvk failed".to_string()));
-            }
-
-            let _ = std::fs::remove_file(&dxvk_tar);
-
-            // 安装 dxvk dll 到 prefix
-            info!("Installing DXVK to wine prefix...");
-            Self::install_dxvk_dlls(&dxvk_dir, &system32, &syswow64)?;
-
-            // 写入安装标记（下次 ensure 时据此区分 DXVK 与 wine builtin）
-            std::fs::write(&marker, b"dxvk-async-1.10.1\n").map_err(WineError::Io)?;
-
-            info!("DXVK installed successfully");
-            Ok(())
-        })
-        .await
-        .map_err(WineError::Io)?
-    }
-
-    #[tracing::instrument]
-    fn install_dxvk_dlls(
-        dxvk_dir: &Path,
-        system32: &Path,
-        syswow64: &Path,
-    ) -> Result<(), WineError> {
-        // DXVK 目录结构可能是 dxvk/x64 和 dxvk/x32
-        // 或者解压后多了一层子目录
-        let x64_dir = if dxvk_dir.join("x64").exists() {
-            dxvk_dir.join("x64")
-        } else {
-            // 查找子目录中的 x64
-            std::fs::read_dir(dxvk_dir)
-                .map_err(WineError::Io)?
-                .filter_map(|e| e.ok())
-                .map(|e| e.path())
-                .find(|p| p.is_dir() && p.join("x64").exists())
-                .map(|p| p.join("x64"))
-                .unwrap_or_else(|| dxvk_dir.join("x64"))
-        };
-        let x32_dir = x64_dir.parent().unwrap_or(dxvk_dir).join("x32");
-
-        debug!(?x64_dir, ?x32_dir, "Installing DXVK DLLs");
-
-        std::fs::create_dir_all(system32).map_err(WineError::Io)?;
-        std::fs::create_dir_all(syswow64).map_err(WineError::Io)?;
-
-        // 复制 64-bit DLLs 到 system32
-        if x64_dir.exists() {
-            for entry in std::fs::read_dir(&x64_dir).map_err(WineError::Io)? {
-                let entry = entry.map_err(WineError::Io)?;
-                let path = entry.path();
-                if path.extension().map_or(false, |e| e == "dll") {
-                    let dest = system32.join(path.file_name().unwrap());
-                    debug!(?path, ?dest, "Copying 64-bit DXVK DLL");
-                    std::fs::copy(&path, &dest).map_err(WineError::Io)?;
-                }
-            }
-        }
-
-        // 复制 32-bit DLLs 到 syswow64
-        if x32_dir.exists() {
-            for entry in std::fs::read_dir(&x32_dir).map_err(WineError::Io)? {
-                let entry = entry.map_err(WineError::Io)?;
-                let path = entry.path();
-                if path.extension().map_or(false, |e| e == "dll") {
-                    let dest = syswow64.join(path.file_name().unwrap());
-                    debug!(?path, ?dest, "Copying 32-bit DXVK DLL");
-                    std::fs::copy(&path, &dest).map_err(WineError::Io)?;
-                }
-            }
-        }
-
-        Ok(())
     }
 
     fn from_wine64_path(path: &Path) -> Self {
@@ -727,7 +590,11 @@ pub fn build_launch_env(settings: &WineSettings, tool: &WineTool) -> Vec<(String
 
     // DXVK
     if settings.dxvk.enabled {
-        env.push(("DXVK_STATE_CACHE_PATH".to_string(), "C:\\".to_string()));
+        let cache_key = match settings.dxvk.provider {
+            crate::config::DxvkProvider::Async => "DXVK_STATE_CACHE_PATH",
+            _ => "DXVK_SHADER_CACHE_PATH",
+        };
+        env.push((cache_key.to_string(), "C:\\".to_string()));
         env.push((
             "DXVK_CONFIG_FILE".to_string(),
             "C:\\ffxiv_dx11.conf".to_string(),
@@ -770,6 +637,8 @@ pub fn build_launch_env(settings: &WineSettings, tool: &WineTool) -> Vec<(String
 pub enum WineError {
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
+    #[error("DXVK: {0}")]
+    Dxvk(String),
     #[error("Download failed: {0}")]
     Download(String),
     #[error("Extraction failed: {0}")]
@@ -908,6 +777,7 @@ mod tests {
                 enabled: false,
                 hud: None,
                 frame_limit: None,
+                ..Default::default()
             },
             env: std::collections::BTreeMap::from([
                 ("MY_VAR".to_string(), "1".to_string()),
@@ -952,12 +822,22 @@ mod tests {
     }
 
     #[test]
+    fn test_build_launch_env_dxvk_shader_cache() {
+        let mut settings = WineSettings::default();
+        settings.dxvk.provider = crate::config::DxvkProvider::Gplasync;
+        let env = env_map(&build_launch_env(&settings, &tool()));
+        assert_eq!(env["DXVK_SHADER_CACHE_PATH"], "C:\\");
+        assert!(!env.contains_key("DXVK_STATE_CACHE_PATH"));
+    }
+
+    #[test]
     fn test_build_launch_env_dxvk_hud_frame_limit() {
         let settings = WineSettings {
             dxvk: crate::config::DxvkSettings {
                 enabled: true,
                 hud: Some("fps".to_string()),
                 frame_limit: Some(120),
+                ..Default::default()
             },
             ..Default::default()
         };
@@ -995,7 +875,9 @@ mod tests {
         };
 
         let tokio_rt = tokio::runtime::Runtime::new().unwrap();
-        let tool = tokio_rt.block_on(WineTool::resolve(&settings)).unwrap();
+        let tool = tokio_rt
+            .block_on(WineTool::resolve(&settings, |_| {}))
+            .unwrap();
         assert_eq!(tool.wine64_path, wine64);
         assert_eq!(tool.prefix_path, dir.join("myprefix"));
         assert!(!tool.is_managed);

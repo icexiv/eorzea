@@ -80,6 +80,13 @@ pub struct GameLaunchResult {
     pub wine_pid: Option<u32>,
 }
 
+impl GameLaunchResult {
+    /// 通过 Injector 启动时，子进程是 Injector，游戏 PID 由它报告。
+    pub fn game_pid(&self) -> u32 {
+        self.wine_pid.unwrap_or_else(|| self.child.id())
+    }
+}
+
 /// 默认游戏运行日志路径：`~/.eorzea/logs/game-{unix_ts}.log`。
 pub fn default_game_log_path() -> PathBuf {
     let ts = std::time::SystemTime::now()
@@ -213,10 +220,31 @@ pub async fn ensure_login_entry(game_path: &std::path::Path) -> Result<(), GameL
 ///
 /// macOS/Linux 通过 Wine 运行，Windows 直接运行。
 /// `wine` 参数决定使用哪个 Wine（及 prefix、esync/fsync、DXVK 等设置）。
-#[instrument(skip(config, wine))]
+#[instrument(skip_all)]
 pub async fn launch_game(
     config: &GameLaunchConfig,
     wine: &WineSettings,
+    mut on_step: impl FnMut(String),
+) -> Result<GameLaunchResult, GameLaunchError> {
+    // 低频阶段逐条交给调用端，阻塞 worker 不持有 UI 或终端的回调。
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let work = prepare_and_spawn(config, wine, move |label| {
+        info!("{label}");
+        let _ = tx.send(label.to_owned());
+    });
+    let forward = async {
+        while let Some(label) = rx.recv().await {
+            on_step(label);
+        }
+    };
+    let (result, ()) = tokio::join!(work, forward);
+    result
+}
+
+async fn prepare_and_spawn(
+    config: &GameLaunchConfig,
+    wine: &WineSettings,
+    step: impl Fn(&str) + Clone + Send + 'static,
 ) -> Result<GameLaunchResult, GameLaunchError> {
     info!(
         game_path = %config.game_path.display(),
@@ -234,6 +262,7 @@ pub async fn launch_game(
 
     // Injector 的 ArgFixer 不加载 SDO DLL，不应部署或要求另一条途径的文件。
     if config.dalamud.is_none() {
+        step("检查盛趣登录 DLL");
         let root = config
             .game_path
             .parent()
@@ -245,24 +274,33 @@ pub async fn launch_game(
 
     #[cfg(not(target_os = "windows"))]
     let tool = {
-        let tool = WineTool::resolve(wine).await.map_err(|e| {
+        step("查找 Wine 运行环境");
+        let tool = WineTool::resolve(wine, step.clone()).await.map_err(|e| {
             error!(error = %e, "failed to resolve Wine");
             GameLaunchError::Wine(format!("{e}"))
         })?;
+        let report = step.clone();
         let tool = crate::blocking::run(move || {
-            tool.probe().map_err(|e| {
+            report("检测 Wine 版本");
+            let version = tool.probe().map_err(|e| {
                 error!(error = %e, "wine probe failed");
                 GameLaunchError::Wine(format!("wine probe failed: {e}"))
             })?;
+            info!(%version, path = %tool.wine64_path.display(), prefix = %tool.prefix_path.display(), "Wine 检测完成");
+            report(if tool.prefix_path.exists() { "检查 Wine prefix" } else { "初始化 Wine prefix" });
+            tool.ensure_prefix()
+                .map_err(|e| GameLaunchError::Wine(format!("Wine prefix setup failed: {e}")))?;
             Ok::<_, GameLaunchError>(tool)
         })
         .await??;
         if wine.dxvk.enabled {
-            tool.ensure_dxvk().await.map_err(|e| {
-                error!(error = %e, "DXVK setup failed");
-                GameLaunchError::Wine(format!("DXVK setup failed: {e}"))
-            })?;
-            info!("DXVK setup complete");
+            tool.ensure_dxvk(&wine.dxvk, step.clone())
+                .await
+                .map_err(|e| {
+                    error!(error = %e, "DXVK setup failed");
+                    GameLaunchError::Wine(format!("DXVK setup failed: {e}"))
+                })?;
+            info!("DXVK 已就绪");
         }
         tool
     };
@@ -277,6 +315,7 @@ pub async fn launch_game(
             &wine,
             #[cfg(not(target_os = "windows"))]
             tool,
+            step,
         )
     })
     .await?
@@ -287,6 +326,7 @@ fn spawn_game(
     config: &GameLaunchConfig,
     #[cfg(not(target_os = "windows"))] wine: &WineSettings,
     #[cfg(not(target_os = "windows"))] tool: WineTool,
+    step: impl Fn(&str),
 ) -> Result<GameLaunchResult, GameLaunchError> {
     let args = build_sdo_launch_args(config);
     let arg_list = build_sdo_launch_args_vec(config);
@@ -343,6 +383,7 @@ fn spawn_game(
                 no_plugins: d.no_plugins,
                 no_third_party_plugins: d.no_third_party_plugins,
             };
+            step("启动 Dalamud Injector");
             let launch = crate::dalamud::runner::launch_through_injector_native(
                 &d.injector_exe,
                 &start,
@@ -350,6 +391,7 @@ fn spawn_game(
                 &arg_list,
                 d.without_dalamud,
                 &env,
+                || step("等待 Injector 返回游戏 PID"),
             )
             .map_err(|e| {
                 error!(error = %e, "failed to launch through Dalamud Injector");
@@ -371,6 +413,7 @@ fn spawn_game(
         let mut cmd = std::process::Command::new(game_path);
         cmd.args(&arg_list).current_dir(working_dir);
         redirect_to_log(&mut cmd, &log_path);
+        step("创建游戏进程");
         let child = cmd.spawn().map_err(|e| {
             error!(error = %e, "failed to spawn game process");
             GameLaunchError::Io(e)
@@ -393,11 +436,7 @@ fn spawn_game(
 
         // 启用 Dalamud → 通过 Injector 创建游戏；否则直接 wine 运行
         if let Some(d) = &config.dalamud {
-            let to_win = |p: &std::path::Path| {
-                crate::dalamud::runner::unix_to_wine_path(&tool, p)
-                    .map_err(|e| GameLaunchError::Wine(format!("winepath failed: {e}")))
-            };
-
+            step("用 winepath 转换游戏和 Injector 路径");
             // Injector 会在 game 进程内创建这些目录；但插件/配置目录缺失会导致
             // 部分版本直接失败，这里预先创建，避免首启报错难以排查。
             for dir in [
@@ -412,32 +451,54 @@ fn spawn_game(
                 std::fs::create_dir_all(dir).map_err(GameLaunchError::Io)?;
             }
 
-            // 托管了 Windows .NET runtime 时设置 DALAMUD_RUNTIME 与 DOTNET_ROOT。
-            // 注意：这是 Windows 路径，必须经过 winepath；自定义 env 中的同名项
-            // 不做“用户比 launcher 更懂”的假设，统一由检测到的 runtime 覆盖。
-            if let Some(runtime_dir) = &d.runtime_dir {
-                let runtime_win = to_win(runtime_dir)?;
+            let mut paths = vec![
+                game_path.as_path(),
+                &d.install_dir,
+                &d.config_path,
+                &d.log_path,
+                &d.plugin_dir,
+                &d.asset_dir,
+            ];
+            paths.extend(d.runtime_dir.as_deref());
+            let converted = crate::dalamud::runner::convert_paths(&tool, &paths)
+                .map_err(|e| GameLaunchError::Wine(e.to_string()))?;
+            let [
+                game,
+                working,
+                config_path,
+                log,
+                plugins,
+                assets,
+                runtime @ ..,
+            ] = converted.as_slice()
+            else {
+                return Err(GameLaunchError::Wine("missing winepath output".into()));
+            };
+
+            // 可选的 runtime 位于末尾，覆盖自定义环境中的同名项。
+            if let [runtime_win] = runtime {
                 env.retain(|(k, _)| {
                     !k.eq_ignore_ascii_case("DALAMUD_RUNTIME")
                         && !k.eq_ignore_ascii_case("DOTNET_ROOT")
                 });
                 env.push(("DALAMUD_RUNTIME".to_string(), runtime_win.clone()));
                 // 让 Injector.exe 的 .NET apphost 直接找到 hostfxr，不依赖 wine-mono。
-                env.push(("DOTNET_ROOT".to_string(), runtime_win));
+                env.push(("DOTNET_ROOT".to_string(), runtime_win.clone()));
             }
 
             let start = crate::dalamud::model::DalamudStartInfo {
-                game_path: to_win(game_path)?,
-                working_directory: to_win(&d.install_dir)?,
-                configuration_path: to_win(&d.config_path)?,
-                logging_path: to_win(&d.log_path)?,
-                plugin_directory: to_win(&d.plugin_dir)?,
-                asset_directory: to_win(&d.asset_dir)?,
+                game_path: game.clone(),
+                working_directory: working.clone(),
+                configuration_path: config_path.clone(),
+                logging_path: log.clone(),
+                plugin_directory: plugins.clone(),
+                asset_directory: assets.clone(),
                 client_language: 4,
                 delay_initialize_ms: d.delay_initialize_ms,
                 no_plugins: d.no_plugins,
                 no_third_party_plugins: d.no_third_party_plugins,
             };
+            step("启动 Dalamud Injector");
             let launch = crate::dalamud::runner::launch_through_injector(
                 &tool,
                 &d.injector_exe,
@@ -446,6 +507,7 @@ fn spawn_game(
                 &arg_list,
                 d.without_dalamud,
                 &env,
+                || step("等待 Injector 返回游戏 PID"),
             )
             .map_err(|e| {
                 error!(error = %e, "failed to launch through Dalamud Injector");
@@ -464,6 +526,7 @@ fn spawn_game(
             });
         }
 
+        step("通过 Wine 创建游戏进程");
         let child = tool
             .run(game_path, &arg_list, working_dir, &env, Some(&log_path))
             .map_err(|e| {
@@ -602,10 +665,96 @@ exit 2
             .await
             .unwrap();
         };
-        let (result, ()) = tokio::join!(launch_game(&config, &wine), ui);
+        let mut steps = Vec::new();
+        let (result, ()) = tokio::join!(launch_game(&config, &wine, |label| steps.push(label)), ui);
+        assert_eq!(steps, ["查找 Wine 运行环境", "检测 Wine 版本"]);
         let _ = std::fs::remove_dir_all(&dir);
         let error = result.unwrap_err().to_string();
         assert!(error.contains("exit status: 2"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "current_thread")]
+    async fn launch_reports_injector_steps_in_order() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let script = root.join("wine64");
+        std::fs::write(
+            &script,
+            r#"#!/bin/sh
+case "$1" in
+    --version) echo wine-test ;;
+    winepath)
+        [ "$2" = --windows ] || exit 2
+        echo "$#" >> "$WINEPREFIX/calls"
+        shift 2
+        printf 'Z:%s\n' "$@"
+        ;;
+    */injector.exe)
+        [ "$4" = "--game=Z:$WINEPREFIX/game/ffxiv_dx11.exe" ] || exit 3
+        [ "$9" = "--dalamud-asset-directory=Z:$WINEPREFIX/assets" ] || exit 4
+        if [ -d "$WINEPREFIX/net runtime" ]; then
+            [ "$DALAMUD_RUNTIME" = "Z:$WINEPREFIX/net runtime" ] || exit 5
+            [ "$DOTNET_ROOT" = "$DALAMUD_RUNTIME" ] || exit 6
+        fi
+        echo '{"pid":4242}'
+        ;;
+    *) exit 1 ;;
+esac
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::create_dir_all(root.join("not-installed")).unwrap();
+        std::fs::write(root.join("system.reg"), "#arch=win64").unwrap();
+        let mut wine = WineSettings {
+            startup_type: crate::config::WineStartupType::Custom,
+            custom_path: Some(script),
+            prefix: Some(root.to_owned()),
+            ..Default::default()
+        };
+        wine.dxvk.enabled = false;
+        let mut config = GameLaunchConfig {
+            game_path: root.join("game/ffxiv_dx11.exe"),
+            session_id: "ticket123".into(),
+            snda_id: "snda456".into(),
+            areas: vec![],
+            area: make_area("1", "test", "lobby", "gm", "config"),
+            max_expansion: 1,
+            dc_travel_port: None,
+            reset_config: 0,
+            additional_args: String::new(),
+            dalamud: Some(mock_injector_config(root)),
+        };
+        for runtime in [None, Some(root.join("net runtime"))] {
+            if let Some(path) = &runtime {
+                std::fs::create_dir(path).unwrap();
+            }
+            config.dalamud.as_mut().unwrap().runtime_dir = runtime;
+            let mut steps = Vec::new();
+            let mut result = launch_game(&config, &wine, |step| steps.push(step))
+                .await
+                .unwrap();
+            result.child.wait().unwrap();
+            assert_eq!(result.game_pid(), 4242);
+            assert_eq!(
+                steps,
+                [
+                    "查找 Wine 运行环境",
+                    "检测 Wine 版本",
+                    "检查 Wine prefix",
+                    "用 winepath 转换游戏和 Injector 路径",
+                    "启动 Dalamud Injector",
+                    "等待 Injector 返回游戏 PID"
+                ]
+            );
+        }
+        // 每次启动只调用一次 winepath，两个固定参数后跟 6 或 7 条路径。
+        assert_eq!(
+            std::fs::read_to_string(root.join("calls")).unwrap(),
+            "8\n9\n"
+        );
     }
 
     #[test]

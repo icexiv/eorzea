@@ -32,6 +32,7 @@ pub enum LaunchEvent {
         account_name: String,
         remaining_seconds: Option<i32>,
     },
+    Step(String),
     Starting {
         dalamud_version: Option<String>,
     },
@@ -178,6 +179,7 @@ impl Launcher {
             request.area,
             request.areas,
             &exe,
+            |step| on_event(LaunchEvent::Step(step)),
         )
         .await
     }

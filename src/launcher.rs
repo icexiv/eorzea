@@ -582,11 +582,11 @@ impl Launcher {
                 |_, _, _| {},
             )
             .await?;
-        self.launch_prepared(wine, dalamud, token, area, areas, &game_path)
+        self.launch_prepared(wine, dalamud, token, area, areas, &game_path, |_| {})
             .await
     }
 
-    /// 用已经准备好的启动途径创建游戏进程（不再下载组件，仍执行本地预检）。
+    /// 按已选途径准备运行环境并创建游戏进程。
     ///
     /// `prepare_launch` → 登录 → 本函数；Some 为 Injector，None 为原版 + shim。
     pub async fn launch_prepared(
@@ -597,6 +597,7 @@ impl Launcher {
         area: SdoArea,
         areas: Vec<SdoArea>,
         game_path: impl AsRef<Path>,
+        on_step: impl FnMut(String),
     ) -> Result<GameLaunchResult, LauncherError> {
         let game_path = game_path.as_ref().to_path_buf();
         let config = GameLaunchConfig {
@@ -614,11 +615,11 @@ impl Launcher {
 
         info!(path = %game_path.display(), wine_type = ?wine.startup_type, "launching game");
 
-        let result = crate::game::launch_game(&config, wine)
+        let result = crate::game::launch_game(&config, wine, on_step)
             .await
             .map_err(LauncherError::from)?;
 
-        info!(pid = %result.child.id(), "game process started");
+        info!(pid = %result.game_pid(), "game process started");
         Ok(result)
     }
 

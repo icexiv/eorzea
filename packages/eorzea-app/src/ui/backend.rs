@@ -378,13 +378,14 @@ pub fn launch(
                             bus.send(Event::AuthReload(auth::load(&auth_path)));
                             "自动登录成功，凭据已保存".into()
                         }
-                        LaunchEvent::Starting { .. } => "正在启动游戏…".into(),
+                        LaunchEvent::Starting { .. } => "正在准备启动环境…".into(),
+                        LaunchEvent::Step(label) => format!("正在{label}…"),
                     };
                     bus.send(Event::LaunchStatus(generation, status));
                 },
             )
             .await
-            .map(|r| r.child.id())
+            .map(|r| r.game_pid())
             .map_err(|e| {
                 let hint = match &e {
                     eorzea::launcher::LauncherError::DalamudNotReady(_) => {
