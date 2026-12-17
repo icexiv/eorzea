@@ -197,19 +197,13 @@
 ### 4.2 确保 DXVK 已安装（`WineTool::ensure_dxvk`）
 
 ```
-[WineTool::ensure_dxvk()]
+[WineTool::ensure_prefix() → WineTool::ensure_dxvk(&wine.dxvk)]
         │
-        ├── 检查：prefix/drive_c/windows/system32/d3d11.dll 是否存在
-        │
-        ├── 不存在 → 自动下载
-        │   ├── URL: https://s3.ffxiv.wang/xlcore/deps/dxvk/osx/...
-        │   ├── 大小：~2.7MB
-        │   ├── 解压到：~/.eorzea/tools/dxvk/
-        │   └── 复制 DLL：
-        │       ├── x64/d3d11.dll → prefix/system32/
-        │       ├── x64/d3d10core.dll → prefix/system32/
-        │       └── x32/*.dll → prefix/syswow64/
-        │
+        ├── 按 provider 和 version 校验 prefix 中的 DLL
+        ├── 不匹配 → 检查 ~/.eorzea/tools/dxvk/<发布包名>/
+        │   ├── 缓存无效 → 下载、校验 SHA-256、解压
+        │   └── 校验并部署 x64 → system32，x32 → syswow64
+        ├── 更新 .dxvk-installed
         ▼
     DXVK 就绪（用于 DirectX → Vulkan 转换）
 ```
@@ -316,14 +310,14 @@
 ├── tools/
 │   ├── wine/                          ← Wine 运行时（285MB）
 │   │   └── bin/wine64
-│   ├── dxvk/                          ← DXVK 驱动（2.7MB）
-│   │   └── dxvk-macOS-async-v1.10.3/
+│   ├── dxvk/                          ← 按版本缓存 DXVK
+│   │   └── dxvk-macOS-async-v1.10.3-20230507-repack/
 │   └── sdologinentry64.dll            ← 修改版登录 DLL（16.5KB）
 │
 └── prefix/                            ← Wine 虚拟 Windows 环境
     └── drive_c/windows/system32/
         ├── d3d11.dll                  ← DXVK 替换版
-        └── dxgi.dll                   ← DXVK 替换版
+        └── d3d10core.dll              ← DXVK 替换版
 
 /Volumes/Files/_ffxiv/XIVLauncherGamePath/
 └── sdo/sdologin/

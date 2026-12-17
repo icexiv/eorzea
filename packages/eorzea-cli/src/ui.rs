@@ -622,6 +622,20 @@ impl Spinner {
         ok(msg);
     }
 
+    pub fn step_summary(&self) -> String {
+        format!("{}（{:.2} 秒）", self.bar.message(), self.bar.elapsed().as_secs_f64())
+    }
+
+    /// 静态模式在创建时已经输出过阶段名。
+    pub fn finish_step(self) {
+        if bars_hidden() {
+            self.clear();
+        } else {
+            let summary = self.step_summary();
+            self.finish(summary);
+        }
+    }
+
     /// 只清掉动态行，不输出任何结果。
     pub fn clear(self) {
         self.bar.finish_and_clear();

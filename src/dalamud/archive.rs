@@ -221,9 +221,13 @@ fn safe_relative_path(name: &str) -> std::io::Result<PathBuf> {
     let mut out = PathBuf::new();
     for component in Path::new(&normalized).components() {
         match component {
-            Component::Normal(part) => out.push(part),
+            // Unix 不会解析 Windows 盘符。逐段检查，防止嵌套的盘符重置目标路径。
+            Component::Normal(part) if !part.as_encoded_bytes().contains(&b':') => out.push(part),
             Component::CurDir => {}
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+            Component::Normal(_)
+            | Component::ParentDir
+            | Component::RootDir
+            | Component::Prefix(_) => {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::InvalidData,
                     format!("unsafe path in archive: {name}"),
@@ -348,6 +352,15 @@ mod tests {
         assert!(safe_relative_path("a/../../evil.dll").is_err());
         assert!(safe_relative_path("/etc/passwd").is_err());
         assert!(safe_relative_path("C:\\Windows\\evil.dll").is_err());
+        for name in [
+            "c:/evil.dll",
+            "D:evil.dll",
+            "a/C:/evil.dll",
+            r"\\host\share\evil.dll",
+            "file:stream",
+        ] {
+            assert!(safe_relative_path(name).is_err(), "{name}");
+        }
         assert!(safe_relative_path("").is_err());
     }
 

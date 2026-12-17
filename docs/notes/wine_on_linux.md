@@ -115,7 +115,7 @@ FFXIV 是 DX11 游戏，wine 自带 wined3d 渲染不正确且性能差，**DXVK
 
 - 安装方式（C# 参考与 `src/wine.rs` 一致）：直接把 DXVK 的 `x64/*.dll`（d3d9/d3d11/d3d10core/dxgi 等）拷进 `<prefix>/drive_c/windows/system32/`，靠 `WINEDLLOVERRIDES=...d3d9,d3d11,d3d10core,dxgi=n` 加载，不跑 setup 脚本。
 - 变体：
-  - **dxvk-async**（Sporif）：已停更（停留 DXVK 2.0 时代）。CN 分支目前用的就是 S3 镜像的 `dxvk-async-1.10.1`，本项目 `src/wine.rs` 与之对应。
+  - **dxvk-async**（Sporif）：已停更（停留 DXVK 2.0 时代）。CN 分支目前用的就是 S3 镜像的 `dxvk-async-1.10.1`，本项目默认使用此版本。
   - **dxvk-gplasync**（Ph42oN，GitLab）：持续跟进上游（2026 年已基于 DXVK 3.0），画面 bug 更少。上游 goatcorp XIVLauncher.Core 已切换到 gplasync（1.3.1 起提供 DXVK 2.6.1/2.7）。
   - async 的意义：着色器未编译完先画帧，减少卡顿。
 - 相关环境变量：`DXVK_ASYNC`、`DXVK_STATE_CACHE_PATH=C:\`、`DXVK_CONFIG_FILE=C:\ffxiv_dx11.conf`、`DXVK_HUD`。
@@ -139,7 +139,7 @@ DXVK_HUD / DXVK_ASYNC / DXVK_STATE_CACHE_PATH=C:\ / DXVK_CONFIG_FILE=C:\ffxiv_dx
 LD_PRELOAD+=libgamemodeauto.so.0   # 开启 gamemode 时
 ```
 
-注：本项目 `src/wine.rs` 目前只设了 `WINEPREFIX` + `XL_WINEONLINUX`/`XL_WINEONMAC`，其余（DLL overrides、esync/fsync、DXVK 变量）尚未实现。
+实际环境变量由 `src/wine.rs` 的 `build_launch_env` 生成。版本选择和缓存变量见 [Wine 与 DXVK](../wine.md#dxvk)。
 
 ## 与本项目的对应关系
 
@@ -147,7 +147,7 @@ LD_PRELOAD+=libgamemodeauto.so.0   # 开启 gamemode 时
 |---------|--------|
 | `CompatibilityTools.cs`（wine 检测/下载/运行） | `src/wine.rs` `WineTool::detect/ensure/run` |
 | `WineSettings.cs`（StartupType/Prefix/esync/fsync/DebugVars） | 未实现 |
-| `Dxvk.cs`（下载 + 拷 DLL 到 prefix） | `src/wine.rs` `ensure_dxvk`（当前固定 dxvk-async 1.10.1，跟随 CN 分支） |
+| `Dxvk.cs`（下载 + 拷 DLL 到 prefix） | `src/wine/dxvk.rs` `ensure_dxvk`（按配置选择 async、gplasync 或上游，校验缓存及 prefix） |
 
 ## 主要来源
 

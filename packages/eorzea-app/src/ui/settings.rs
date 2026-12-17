@@ -93,6 +93,24 @@ impl App {
                 "dxvk",
                 enabled,
             ));
+            #[cfg(target_os = "linux")]
+            if d.wine.dxvk.enabled {
+                use eorzea::config::DxvkProvider;
+                let selected = match d.wine.dxvk.provider {
+                    DxvkProvider::Async => 0,
+                    DxvkProvider::Gplasync => 1,
+                    DxvkProvider::Upstream => 2,
+                };
+                content = content.push(field(
+                    "DXVK 版本",
+                    segments(
+                        "dxvk_provider",
+                        &["Async 1.10.1", "GPLAsync 3.0-1", "上游 3.0"],
+                        selected,
+                        enabled,
+                    ),
+                ));
+            }
             body = body.push(section("Wine", content));
         }
         if let Err(error) = d.apply(&self.config) {
@@ -368,6 +386,18 @@ impl App {
                     2 => WineStartupType::Custom,
                     _ => WineStartupType::System,
                 }
+            }
+            #[cfg(target_os = "linux")]
+            "dxvk_provider" => {
+                use eorzea::config::DxvkProvider;
+                let dxvk = &mut self.draft.wine.dxvk;
+                dxvk.provider = match n {
+                    0 => DxvkProvider::Async,
+                    1 => DxvkProvider::Gplasync,
+                    2 => DxvkProvider::Upstream,
+                    _ => return,
+                };
+                dxvk.version = Some(dxvk.provider.default_version().into());
             }
             #[cfg(target_os = "linux")]
             "sync" => {

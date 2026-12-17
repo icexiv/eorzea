@@ -110,6 +110,8 @@ Wine 字段通过 `#[serde(flatten)]` 直接写在 TOML 顶层（兼容旧格式
 | 字段 | 类型 | 默认 | 说明 |
 |------|------|------|------|
 | `dxvk.enabled` | bool | `true` | 安装/使用 DXVK（`d3d9,d3d11,d3d10core,dxgi=n`）；关闭回退 wined3d（`=b`） |
+| `dxvk.provider` | string | `"async"` | Linux 可选 `"async"`、`"gplasync"`、`"upstream"`。macOS 仅支持 `"async"` |
+| `dxvk.version` | string | 随 provider | Linux 依次为 `"1.10.1"`、`"3.0-1"`、`"3.0"`。macOS 为 `"1.10.3-20230507"`。仅支持[内置版本](wine.md#dxvk) |
 | `dxvk.hud` | string | 无 | `DXVK_HUD`，如 `"fps"`、`"full"`、`"0"` |
 | `dxvk.frame_limit` | uint | 无 | `DXVK_FRAME_RATE` 帧率上限 |
 

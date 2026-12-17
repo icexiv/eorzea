@@ -63,7 +63,7 @@ eoz launch --no-dalamud     # 本次不加载插件框架，仍准备所选启�
 
 ## 通过 Injector 启动（runner）
 
-非 Windows 上所有传给 Injector 的路径先经 `winepath --windows` 转成 `Z:\...` 形式；Windows 上 Injector 与游戏都是原生进程，路径直接传递（无 `WINEPREFIX`/`XL_WINEON*` 环境变量）。命令行形态一致：
+非 Windows 上所有传给 Injector 的路径通过一次 `winepath --windows` 批量转换为 Windows 路径；Windows 上 Injector 与游戏都是原生进程，路径直接传递（无 `WINEPREFIX`/`XL_WINEON*` 环境变量）。命令行形态一致：
 
 ```text
 wine64 Dalamud.Injector.exe launch --mode=<entrypoint|inject>

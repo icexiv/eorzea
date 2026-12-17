@@ -215,6 +215,10 @@ async fn every_launch_attempt_authenticates_again_and_saves_before_starting() {
                     events.push("saved");
                 }
                 LaunchEvent::Starting { .. } => events.push("start"),
+                LaunchEvent::Step(label) => {
+                    assert_eq!(label, "查找 Wine 运行环境");
+                    events.push("wine");
+                }
                 LaunchEvent::DalamudProgress(..) => panic!("Dalamud is disabled"),
             })
             .await
@@ -223,7 +227,7 @@ async fn every_launch_attempt_authenticates_again_and_saves_before_starting() {
             matches!(error, LauncherError::Game(GameLaunchError::Wine(_))),
             "{error}"
         );
-        assert_eq!(events, ["login", "saved", "start"]);
+        assert_eq!(events, ["login", "saved", "start", "wine"]);
     }
     let requests = server.auto_login_requests();
     assert_eq!(requests.len(), 3);

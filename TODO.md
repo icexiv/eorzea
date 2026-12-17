@@ -130,9 +130,9 @@
 
 ### P2-4 Wine 配置与启动环境 (`WineSettings.cs` / `CompatibilityTools.cs` → `src/wine.rs` + `src/config.rs`)
 
-- [x] **`WineSettings` 配置模型**：`startup_type`（Auto/Managed/Custom/System）、`custom_path`、`prefix`、esync/fsync/msync、`debug_vars`、自定义 `env`、DXVK 设置（enabled/hud/frame_limit）、gamemode — `src/config.rs`
+- [x] **`WineSettings` 配置模型**：`startup_type`（Auto/Managed/Custom/System）、`custom_path`、`prefix`、esync/fsync/msync、`debug_vars`、自定义 `env`、DXVK 设置（enabled/provider/version/hud/frame_limit）、gamemode — `src/config.rs`
 - [x] **配置持久化**：拆分存储 — `~/.eorzea/config.toml`（`AppConfig`：顶层 `game_path` + Wine 设置 + `[dalamud]`）+ `~/.eorzea/auth.toml`（账号，TOML）；旧 `settings.json`/`eorzea.toml` 自动迁移。`game_path` 与 Wine 无关，已从 `WineSettings` 上移到 `AppConfig`；CLI 的 `--game-path` 缺省时从 config 读取
-- [x] **`WineTool::resolve(&WineSettings)`**：配置 → 运行时解析（Auto = 自定义→托管→系统→下载；Managed/Custom/System 显式分派），`custom_path` 支持 wine64 文件或 bin 目录归一化
+- [x] **`WineTool::resolve(&WineSettings, step)`**：配置 → 运行时解析（Auto = 自定义→托管→系统→下载；Managed/Custom/System 显式分派），`custom_path` 支持 wine64 文件或 bin 目录归一化
 - [x] **`WineTool::probe()`**：`wine64 --version` 校验可执行性
 - [x] **`build_launch_env()`**：对齐 `CompatibilityTools.RunInPrefix` 环境变量（`WINEDLLOVERRIDES`、`WINEESYNC/WINEFSYNC/WINEMSYNC`、`WINEDEBUG`、`DXVK_STATE_CACHE_PATH`/`DXVK_CONFIG_FILE`/`DXVK_HUD`/`DXVK_FRAME_RATE`、`LD_PRELOAD` gamemode、自定义 env 覆盖）
 - [x] **每次启动指定不同 wine**：`Launcher::with_wine_settings`（持久）+ `Launcher::launch_with_wine`（单次覆盖）
@@ -140,7 +140,9 @@
 - [x] **Wine 非 ASCII 游戏路径预检**：Linux/macOS 启动前拒绝包含非 ASCII 字符的完整游戏路径并返回明确错误，避免游戏内报误导性的 5003「帐号认证发生了错误」
 - [ ] **首次开场动画的媒体解码故障提示**：本机 nixpkgs `wineWow64Packages.staging` 默认未启用 GStreamer，Wine 11.21 的 `wmadmod.dll` 因依赖缺失加载失败。用户启用 GStreamer 并以新 Wine 执行 `wineboot --update` 后确认恢复，prefix 已补齐桥接 DLL。需媒体能力提示，不能把模块缺失误报为登录故障或静默关闭动画。完整根因、操作与验证边界见 [`docs/notes/wine-media.md`](docs/notes/wine-media.md)。
 - [ ] **同版本 Wine 构建切换的 prefix 同步**：用户已确认启用 GStreamer 的 Wine 11.21 配合 `wineboot --update` 可修复旧 prefix 缺少新增组件的问题。`ensure_prefix()` 对已有 win64 prefix 仍不做构建切换同步；需设计不只依赖版本字符串的构建身份检测及安全更新，兼顾 DXVK 被覆盖的处理，禁止无条件删 prefix。见 [`docs/notes/wine-media.md`](docs/notes/wine-media.md)。
-- [ ] **DXVK 变体选择**：当前固定 dxvk-async 1.10.1（CN 镜像）；上游已切换 dxvk-gplasync，未实现
+- [x] **批量转换 Injector 路径**：复用已检查的 prefix，一次调用 `winepath --windows` 转换 6 条路径及可选的 .NET runtime，校验输出行数与空行。
+- [x] **启动阶段日志** GUI 与 CLI 分阶段展示 Wine 检测、prefix 初始化、DXVK 校验与部署、winepath 路径转换、创建进程和等待 Injector 返回游戏 PID。
+- [x] **DXVK 变体选择** 支持 GUI、CLI 和配置选择 async 1.10.1（默认）、gplasync 3.0-1 或上游 3.0，按版本缓存并校验归档。macOS 保留专用 repack。
 - [ ] **同步设置的平台能力统一**：GUI 已按平台隐藏不支持的开关（esync/fsync、gamemode 仅 Linux 显示，msync 仅 macOS 显示；配置字段仍跨平台保留），esync/fsync 在模型层合并为互斥的 `SyncMode` 枚举（配置文件仍写 `esync`/`fsync` 两个 bool，旧配置同时为 true 时按 fsync 读入，GUI 用「关 / esync / fsync」三档滑块表示）；剩余不一致：GUI 在 macOS 隐藏 esync（上游 Linux/macOS 都传 WINEESYNC，仍依赖所选 Wine 构建支持），CLI 在 Linux/macOS 均接受 esync/fsync/msync/gamemode，运行时 fsync 未限制 Linux。应统一能力规则（fsync/gamemode 仅 Linux、msync 仅 macOS、esync 依 Wine 构建），导入其他平台配置时保留且提示忽略，显式修改不支持的项时拒绝或明确告警，并覆盖按平台测试。
 - [ ] **现代 Wine 的 NTSYNC 识别**：Wine 10.16 开发版/11.0 稳定版已集成 NTSYNC，Linux 主线 6.14 起提供驱动，但实际可用还依赖 Wine 构建、内核配置/模块、/dev/ntsync 权限等。当前只有 esync/fsync/msync 三个布尔字段，不足以表达“Wine 默认选择”与“强制传统 wineserver”；三个字段全关不能据此推断 NTSYNC 关闭。需区分用户请求、环境能力和实际后端，不依据 Wine 或内核版本号单独承诺可用。
 - [ ] **跨平台配置保真与语义校验**：Windows 的 AppConfig 忽略 Wine 字段，但 GUI/save_app 整体序列化后会丢弃这些外平台字段；CLI 原始 TOML 保存路径则可保留，行为不一致。类型校验不能保证其他平台的 game_path/install_root 等路径可用。需明确保留外平台配置的策略，并在实际使用本平台设置前校验路径与能力；不能把“能解析”当作“当前平台可用”。
@@ -151,7 +153,7 @@
 - [x] **wine/游戏日志重定向**：launch 时 wine/游戏输出写入 `~/.eorzea/logs/game-{ts}.log`，CLI 终端不再被污染；`GameLaunchResult.log_path` 暴露日志路径
 - [ ] **`WineSettings.log_file` 字段**：可配置日志路径（当前为默认路径，GUI 配置项待加）
 - [x] **prefix 架构检测修复**：`detect_prefix_arch` 之前只读 `system.reg` 第一行，而真实 wine 文件头是 `WINE REGISTRY Version 2`（`#arch=` 在第 3~4 行），导致每次启动都误判架构并**删除重建 prefix**（反复出现 "configuration in prefix is being updated"、DXVK 反复重装、Injector 启动时 dxgi.dll 丢失）；已改为扫描头部 8 行
-- [x] **DXVK 安装检测修复**：`ensure_dxvk` 之前只看 `d3d11.dll` 是否存在，而 wineboot 重建 prefix 后会放回 builtin d3d11.dll（DXVK 已被覆盖），导致误判"已安装"并在 `dxgi=n` override 下报 `dxgi.dll not found`；现改为 d3d11.dll + `.dxvk-installed` 标记文件双重判断
+- [x] **DXVK 安装检测修复**：`ensure_dxvk` 之前只看 `d3d11.dll` 是否存在，而 wineboot 重建 prefix 后会放回 builtin d3d11.dll（DXVK 已被覆盖），导致误判"已安装"并在 `dxgi=n` override 下报 `dxgi.dll not found`；现先初始化 prefix，再逐个校验两套架构的受管 DLL，必要时修复并更新 `.dxvk-installed`
 - [x] **prefix 引导 `EnsurePrefix()`**：对齐 C#，wineboot 后运行 `cmd /c dir %userprofile%/Documents` 强制 prefix 初始化完成；修复 macOS 上新建 prefix 后首次 Dalamud 注入启动因 prefix 未就绪失败（"Game exited prematurely"）的竞态（2026-09-10）
 - [ ] **`wineserver` 管理**：C# 有 `wineserver` 路径处理，未实现
 - [x] **macOS 兼容性修正（2026-09-09）**：`flake.nix` devShell 支持 darwin（Linux-only 运行时库/LD_LIBRARY_PATH 门控，darwin 用 apple-sdk）；`build_launch_env` 的 gamemode 改为 Linux-only（macOS 忽略并告警）；wine 测试断言按平台分派
@@ -161,7 +163,7 @@
 
 ## P2-5 Dalamud 插件框架集成（新）
 
-- [ ] **归档路径跨平台校验**：Linux 下 `dalamud::archive::tests::test_safe_relative_path_rejects_escape` 对 `C:\Windows\evil.dll` 的拒绝断言失败；需独立于宿主路径语义识别 Windows 盘符与反斜杠路径。
+- [x] **归档路径跨平台校验**：按路径段拒绝含冒号的名称，覆盖 Windows 绝对和相对盘符、嵌套盘符与数据流，并测试 UNC 路径。
 
 - [x] **调查报告**：`docs/notes/dalamud_integration.md`（加载机制、XIVLauncher 组件、Linux Wine 内注入、分阶段路线）
 - [x] **阶段 0 骨架**：`src/dalamud/`（model/updater/runner）— release 元数据获取（`VersionInfo` API）、版本门控（`SupportedGameVer == 游戏版本`）、本机安装检测、Injector argv 构造、Wine 路径转换（`winepath --windows`）、Injector JSON 解析；`eoz dalamud status/launch`；`config.toml [dalamud]` section（flatten 兼容旧配置）
@@ -260,7 +262,6 @@
 
 - [x] **首次启动按缺失条件进入页面**：无账号进入账号页，已有账号但无游戏目录进入设置页，否则进入主页。
 - [x] **启动流程不阻塞且跨页面保持**：根 App 的 Tokio runtime 执行真实共享启动流程，操作状态不属于页面；Wine/prefix/Injector/DLL/解压/校验等阻塞任务继续由核心移出async worker。GUI通过事件和合并的最新进度回主线程，不跨线程读写UI状态；切页不取消任务。核心mock启动回归与GUI内存状态回归分别覆盖业务和前台生命周期。
-- [ ] **归档盘符校验**：Linux 上 `dalamud::archive::tests::test_safe_relative_path_rejects_escape` 失败，`safe_relative_path` 未拒绝 `C:\Windows\evil.dll`；需跨平台显式识别 Windows 盘符，不能只依赖宿主 `Path` 的组件解析。
 - [x] **GUI 验证边界**：Iced 前端为原生应用，不提供 Dioxus/wasm 浏览器调试入口；核心库独立的 wasm 平台门控保留。测试用隔离根状态、内存控件和 CPU 绘图，不调用真实认证、补丁安装或游戏启动。
 - [x] **全局运行日志**：`logging.rs` 的 tracing Layer + 1000行缓冲通过通知唤醒 Iced，增量汇入根 App（最多显示300行）；底栏预览最新一条，展开后最新在上并按级别着色；默认只开本项目 INFO，`RUST_LOG` 可覆盖。复制保留时间从旧到新的原始顺序。
 - [x] **密码安全与重复提交**：密码登录成功后清空密码；登录/启动/检查更新增加 busy 防重入

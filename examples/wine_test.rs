@@ -37,7 +37,7 @@ async fn main() {
         WineSettings::default()
     };
 
-    match WineTool::resolve(&settings).await {
+    match WineTool::resolve(&settings, |step| info!("{step}")).await {
         Ok(tool) => {
             info!("Wine resolved:");
             info!("  Path: {:?}", tool.wine64_path);
