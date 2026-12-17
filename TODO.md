@@ -161,7 +161,7 @@
 
 ## P2-5 Dalamud 插件框架集成（新）
 
-- [ ] **归档路径跨平台校验**：Linux 下 `dalamud::archive::tests::test_safe_relative_path_rejects_escape` 对 `C:\Windows\evil.dll` 的拒绝断言失败；需独立于宿主路径语义识别 Windows 盘符与反斜杠路径。
+- [x] **归档路径跨平台校验**：按路径段拒绝含冒号的名称，覆盖 Windows 绝对和相对盘符、嵌套盘符与数据流，并测试 UNC 路径。
 
 - [x] **调查报告**：`docs/notes/dalamud_integration.md`（加载机制、XIVLauncher 组件、Linux Wine 内注入、分阶段路线）
 - [x] **阶段 0 骨架**：`src/dalamud/`（model/updater/runner）— release 元数据获取（`VersionInfo` API）、版本门控（`SupportedGameVer == 游戏版本`）、本机安装检测、Injector argv 构造、Wine 路径转换（`winepath --windows`）、Injector JSON 解析；`eoz dalamud status/launch`；`config.toml [dalamud]` section（flatten 兼容旧配置）
@@ -260,7 +260,6 @@
 
 - [x] **首次启动按缺失条件进入页面**：无账号进入账号页，已有账号但无游戏目录进入设置页，否则进入主页。
 - [x] **启动流程不阻塞且跨页面保持**：根 App 的 Tokio runtime 执行真实共享启动流程，操作状态不属于页面；Wine/prefix/Injector/DLL/解压/校验等阻塞任务继续由核心移出async worker。GUI通过事件和合并的最新进度回主线程，不跨线程读写UI状态；切页不取消任务。核心mock启动回归与GUI内存状态回归分别覆盖业务和前台生命周期。
-- [ ] **归档盘符校验**：Linux 上 `dalamud::archive::tests::test_safe_relative_path_rejects_escape` 失败，`safe_relative_path` 未拒绝 `C:\Windows\evil.dll`；需跨平台显式识别 Windows 盘符，不能只依赖宿主 `Path` 的组件解析。
 - [x] **GUI 验证边界**：Iced 前端为原生应用，不提供 Dioxus/wasm 浏览器调试入口；核心库独立的 wasm 平台门控保留。测试用隔离根状态、内存控件和 CPU 绘图，不调用真实认证、补丁安装或游戏启动。
 - [x] **全局运行日志**：`logging.rs` 的 tracing Layer + 1000行缓冲通过通知唤醒 Iced，增量汇入根 App（最多显示300行）；底栏预览最新一条，展开后最新在上并按级别着色；默认只开本项目 INFO，`RUST_LOG` 可覆盖。复制保留时间从旧到新的原始顺序。
 - [x] **密码安全与重复提交**：密码登录成功后清空密码；登录/启动/检查更新增加 busy 防重入
