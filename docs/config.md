@@ -1,6 +1,6 @@
 # 配置说明
 
-Notist 配置手册分为 [`config.toml`](../book/config.not) 与 [`auth.toml`](../book/auth.not) 两页；在仓库根目录运行 `notist serve` 可预览。
+Notist 配置手册分为 [`config.toml`](../book/config.not) 与 [`auth.toml`](../book/auth.not) 两页；在仓库根目录运行 `notist ssg serve` 可预览。
 
 eorzea 的全部配置落在 `~/.eorzea/`（Windows 上即 `C:\Users\<用户>\.eorzea\`），GUI 与 CLI（`eoz`）共享同一份。本文档列出所有字段；字段的读写方式见 [`cli.md`](cli.md) 的 `eoz config` 一节。
 

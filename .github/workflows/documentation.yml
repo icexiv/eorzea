@@ -17,4 +17,4 @@ jobs:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
       - name: Build locked Notist book
-        run: nix run --no-update-lock-file --max-jobs 1 --cores 2 .#notist -- build
+        run: nix run --no-update-lock-file --max-jobs 1 --cores 2 .#notist -- ssg build
