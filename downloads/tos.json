@@ -4,31 +4,31 @@
   "channels": {
     "stable": null,
     "dev": {
-      "version": "dev-160505e-13-1",
+      "version": "dev-33f4775-14-1",
       "tag": "dev-build",
-      "commit": "160505e0fd09dd75c8e37c042b2255e24e0f1014",
-      "build": 13,
+      "commit": "33f4775c30b26405c8b96c2a6a7c37a2d662174e",
+      "build": 14,
       "published_at": "2026-11-10T13:08:20Z",
       "assets": {
         "linux-x86_64": {
-          "filename": "eorzea-app-dev-160505e-13-1-linux-x86_64.tar.gz",
-          "url": "https://azurice-shadow.tos-cn-beijing.volces.com/eorzea/objects/sha256/5d/f29a220a84d0b349f775ff209eb9a0bae3373359dbb374186264d65ecf266a",
-          "sha256": "5df29a220a84d0b349f775ff209eb9a0bae3373359dbb374186264d65ecf266a",
-          "size": 7954468,
+          "filename": "eorzea-app-dev-33f4775-14-1-linux-x86_64.tar.gz",
+          "url": "https://azurice-shadow.tos-cn-beijing.volces.com/eorzea/objects/sha256/f1/e39faf43cc65e854873aabf08c9d51b7381dd193574a5840ac441ac929fe90",
+          "sha256": "f1e39faf43cc65e854873aabf08c9d51b7381dd193574a5840ac441ac929fe90",
+          "size": 7954486,
           "experimental": false
         },
         "macos-aarch64": {
-          "filename": "eorzea-app-dev-160505e-13-1-macos-aarch64.dmg",
-          "url": "https://azurice-shadow.tos-cn-beijing.volces.com/eorzea/objects/sha256/4e/ef45cba3d1ad0a12e6b81ae9a180b302c0a02eb8328f44889a7e7cf57be75e",
-          "sha256": "4eef45cba3d1ad0a12e6b81ae9a180b302c0a02eb8328f44889a7e7cf57be75e",
-          "size": 7421623,
+          "filename": "eorzea-app-dev-33f4775-14-1-macos-aarch64.dmg",
+          "url": "https://azurice-shadow.tos-cn-beijing.volces.com/eorzea/objects/sha256/00/7595812496171e960f7cee5de3cb84cbce29d80bf6a4dcfc3bfebc69704a12",
+          "sha256": "007595812496171e960f7cee5de3cb84cbce29d80bf6a4dcfc3bfebc69704a12",
+          "size": 7421609,
           "experimental": true
         },
         "windows-x86_64": {
-          "filename": "eorzea-app-dev-160505e-13-1-windows-x86_64.zip",
-          "url": "https://azurice-shadow.tos-cn-beijing.volces.com/eorzea/objects/sha256/0b/fea9cbcfc71262c5f50a6537137787defbf558d6256348451f9627dbcadc2e",
-          "sha256": "0bfea9cbcfc71262c5f50a6537137787defbf558d6256348451f9627dbcadc2e",
-          "size": 6612661,
+          "filename": "eorzea-app-dev-33f4775-14-1-windows-x86_64.zip",
+          "url": "https://azurice-shadow.tos-cn-beijing.volces.com/eorzea/objects/sha256/f9/a55662249660b81a141569c8482e3c31a5b8402fd0d43a9e2dc831e65ff6f1",
+          "sha256": "f9a55662249660b81a141569c8482e3c31a5b8402fd0d43a9e2dc831e65ff6f1",
+          "size": 6612662,
           "experimental": false
         }
       }
