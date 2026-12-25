@@ -215,7 +215,7 @@
 - [ ] **`crypto.rs` 单元测试**：`make_computer_id` 的 UTF-16 LE 编码修复后需对照 C# 输出验证
 - [ ] **`SdoArea` 反序列化测试**：用真实 serverlist_new.js 内容做 fixture 测试
 - [ ] **SE OAuth HTML 解析测试**：用 fixture HTML 验证 `_STORED_` 和 `login=auth,ok,...` 提取
-- [x] **macOS 发行构建 runner**：Release workflow 固定使用受支持的 `macos-15` Apple Silicon runner，目标保持 `aarch64-apple-darwin`；macOS 构建失败不阻塞其他平台的策略不变。
+- [x] **macOS 发行构建 runner**：Release workflow 使用 `macos-latest` Apple Silicon runner，目标保持 `aarch64-apple-darwin`；macOS 构建失败不阻塞其他平台的策略不变。
 - [x] **GUI/CLI 独立发行附件**：Windows 分别提供 App/CLI ZIP，Linux 分别提供 tar.gz，macOS 为 App DMG 与 CLI tar.gz；包内可执行文件名固定。GitHub/TOS 独立清单包含 GUI 各平台的版本、commit、构建号、大小与 SHA-256，Dev 文件名包含构建身份，不静默复用下载 URL。见 [`docs/releases.md`](docs/releases.md)。
 - [x] **启动器构建身份与更新检查**：CI 注入版本、通道、commit、run/attempt 和分发来源；App 设置提供启动/手动检查、stable/dev、国内镜像/GitHub 回退与发布说明。请求有超时/大小限制，成功清单按来源缓存 6 小时；不下载发行包，不影响游戏操作。稳定版按 SemVer、Dev 按 run/attempt 比较，无法排序的源码构建不误报降级；底栏提示新版，`--version` 无窗口输出构建身份。
 - [x] **Nix App/CLI 打包与仅检查策略**：flake 提供 `eorzea-app`、`eorzea-cli`、默认 App 包与运行入口，Linux App 包装运行库并安装桌面入口/图标；编译时 `nix-package` 和 Nix 来源标记、`/nix/store/` 路径兜底，仅显示版本检查与包管理器升级指引，不执行自安装。Wine/FHS 适配独立，使用说明见 [`docs/nix.md`](docs/nix.md)。
