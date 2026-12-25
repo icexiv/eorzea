@@ -4,31 +4,31 @@
   "channels": {
     "stable": null,
     "dev": {
-      "version": "dev-33f4775-14-1",
+      "version": "dev-c637594-16-1",
       "tag": "dev-build",
-      "commit": "33f4775c30b26405c8b96c2a6a7c37a2d662174e",
-      "build": 14,
+      "commit": "c63759442f5197b2c182131694952cbcf4b82e7c",
+      "build": 16,
       "published_at": "2026-11-10T13:08:20Z",
       "assets": {
         "linux-x86_64": {
-          "filename": "eorzea-app-dev-33f4775-14-1-linux-x86_64.tar.gz",
-          "url": "https://github.com/icexiv/eorzea/releases/download/dev-build/eorzea-app-dev-33f4775-14-1-linux-x86_64.tar.gz",
-          "sha256": "f1e39faf43cc65e854873aabf08c9d51b7381dd193574a5840ac441ac929fe90",
-          "size": 7954486,
+          "filename": "eorzea-app-dev-c637594-16-1-linux-x86_64.tar.gz",
+          "url": "https://github.com/icexiv/eorzea/releases/download/dev-build/eorzea-app-dev-c637594-16-1-linux-x86_64.tar.gz",
+          "sha256": "4dd15170f418964d0647c89e2962c2b8c930a559aa286d5f6819df17d1cd4e8c",
+          "size": 7873960,
           "experimental": false
         },
         "macos-aarch64": {
-          "filename": "eorzea-app-dev-33f4775-14-1-macos-aarch64.dmg",
-          "url": "https://github.com/icexiv/eorzea/releases/download/dev-build/eorzea-app-dev-33f4775-14-1-macos-aarch64.dmg",
-          "sha256": "007595812496171e960f7cee5de3cb84cbce29d80bf6a4dcfc3bfebc69704a12",
-          "size": 7421609,
+          "filename": "eorzea-app-dev-c637594-16-1-macos-aarch64.dmg",
+          "url": "https://github.com/icexiv/eorzea/releases/download/dev-build/eorzea-app-dev-c637594-16-1-macos-aarch64.dmg",
+          "sha256": "b2a5388c8ef2359ff4861d4f3e8e1dda71f78cb68b8116d8ef66000b4a33047a",
+          "size": 7384342,
           "experimental": true
         },
         "windows-x86_64": {
-          "filename": "eorzea-app-dev-33f4775-14-1-windows-x86_64.zip",
-          "url": "https://github.com/icexiv/eorzea/releases/download/dev-build/eorzea-app-dev-33f4775-14-1-windows-x86_64.zip",
-          "sha256": "f9a55662249660b81a141569c8482e3c31a5b8402fd0d43a9e2dc831e65ff6f1",
-          "size": 6612662,
+          "filename": "eorzea-app-dev-c637594-16-1-windows-x86_64.zip",
+          "url": "https://github.com/icexiv/eorzea/releases/download/dev-build/eorzea-app-dev-c637594-16-1-windows-x86_64.zip",
+          "sha256": "d32572e33b8427d6890b44b212e4e3d3756aa8ef5ad764096837ea619d47101e",
+          "size": 6577547,
           "experimental": false
         }
       }
